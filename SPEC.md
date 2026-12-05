@@ -10,8 +10,8 @@
 | Trường | Giá trị |
 |---|---|
 | Tên dự án | OCR Autofill |
-| Phiên bản spec | 0.1.0 (Draft) |
-| Trạng thái | Đang chốt để triển khai |
+| Phiên bản spec | 0.1.1 |
+| Trạng thái | Đã chốt quyết định MVP chính (sẵn sàng triển khai) |
 | Nền tảng đích | Linux, Windows |
 | Ngôn ngữ chính | Python |
 | Kiểu ứng dụng | Desktop app (đóng gói thành file chạy được) |
@@ -20,6 +20,7 @@
 | Phiên bản | Ngày | Mô tả |
 |---|---|---|
 | 0.1.0 | 2026-12-05 | Khởi tạo spec MVP theo hướng desktop app (không extension) |
+| 0.1.1 | 2026-12-05 | Chốt quyết định MVP: 1 form/profile mặc định, submit selector cấu hình được, field `ho_ten`+`so_dien_thoai`, cùng mẫu biểu mẫu, output `result.json` + `status.json` |
 
 ### 0.2 Quy ước đọc spec
 - **MUST**: bắt buộc trong MVP.
@@ -46,6 +47,9 @@ Xây dựng một ứng dụng desktop gồm 2 module chính:
 - Bật/tắt Auto Submit.
 - Khi tắt Auto Submit: có nút **Duyệt** (submit hộ) và **Từ chối** (bỏ qua bản ghi).
 - Cấu hình key: chọn ô input trên UI web + khai báo nhãn trường trong ảnh (`image_label`).
+- Cấu hình nút Submit trên UI web (chọn selector/xpath, không hardcode).
+- MVP dùng **1 form web đích** và **1 profile mặc định** (`default`).
+- Field MVP bắt buộc: `ho_ten`, `so_dien_thoai`.
 - Chạy được trên Linux và Windows (đóng gói dạng file/app chạy được).
 
 ### 1.3 Ngoài phạm vi MVP (Out-of-scope)
@@ -57,8 +61,9 @@ Xây dựng một ứng dụng desktop gồm 2 module chính:
 
 ### 1.4 Giả định
 - Ảnh đầu vào là ảnh chụp giấy tờ/biểu mẫu, có thể chứa **chữ in và chữ viết tay**.
+- Ảnh mẫu thực tế dùng trong MVP có **cùng mẫu biểu mẫu** (bố cục/nhãn trường tương đối ổn định).
 - Người dùng có thể đối soát và duyệt thủ công khi độ tin cậy thấp.
-- Trang web đích có form HTML có thể tự động hóa bằng Playwright (không bị chặn automation nặng).
+- Trang web đích là **1 form cố định** (MVP) và có thể tự động hóa bằng Playwright (không bị chặn automation nặng).
 
 ---
 
@@ -255,8 +260,9 @@ Khi người dùng bấm “Chọn ô input trên UI” cho một key:
 5. Nếu `auto_submit = false`: chuyển trạng thái `filled_waiting_review` và chờ người dùng bấm **Duyệt** hoặc **Từ chối**.
 
 ### 5.5 Nút Duyệt / Từ chối
-- **Duyệt** (MUST): chỉ khả dụng khi bản ghi đang `filled_waiting_review`; thực hiện click submit.
+- **Duyệt** (MUST): chỉ khả dụng khi bản ghi đang `filled_waiting_review`; thực hiện click submit bằng selector/xpath đã cấu hình trong `target.submit`.
 - **Từ chối** (MUST): không submit; đánh dấu bản ghi `skipped`; chuyển sang bản ghi tiếp theo.
+- Nếu chưa cấu hình submit selector hoặc không tìm thấy nút submit: MUST báo lỗi rõ ràng và giữ trạng thái `filled_waiting_review` (không chuyển bản ghi).
 
 ---
 
@@ -295,14 +301,20 @@ GUI MUST có các khu vực sau:
    - Mỗi key có:
      - `key` (định danh, ví dụ `ho_ten`)
      - `label` hiển thị
-     - `image_label` (nhãn trong ảnh, ví dụ “Họ và tên sinh viên”)
+     - `image_label` (nhãn trong ảnh, ví dụ “Họ và tên”)
      - thông tin ô input đích (selector/xpath/url_pattern)
      - nút **Chọn ô input trên UI**
 
+7. **Cấu hình Submit (MVP)**
+   - Hiển thị selector/xpath của nút submit hiện tại
+   - Nút **Chọn nút Submit trên UI** (dùng cơ chế picker tương tự key input)
+   - Cảnh báo nếu chưa cấu hình submit khi bật Auto Submit hoặc khi bấm Duyệt
+
 ### 6.2 Hành vi UI bắt buộc
 - MUST disable **Duyệt/Từ chối** khi không có bản ghi ở trạng thái `filled_waiting_review`.
-- MUST hiển thị lỗi rõ ràng (không đọc được folder, OCR lỗi, không tìm thấy input, submit thất bại...).
+- MUST hiển thị lỗi rõ ràng (không đọc được folder, OCR lỗi, không tìm thấy input, không tìm thấy nút submit, submit thất bại...).
 - MUST cho phép người dùng thấy ảnh đang xử lý để đối soát trước/đang lúc duyệt.
+- MUST cho phép cấu hình selector nút submit trên UI (không hardcode).
 - SHOULD có nút Tạm dừng/Tiếp tục job.
 - SHOULD có log panel ngắn gọn cho người dùng cuối.
 
@@ -324,7 +336,11 @@ GUI MUST có các khu vực sau:
   },
   "target": {
     "url": "https://example.com/form",
-    "url_pattern": "https://example.com/*"
+    "url_pattern": "https://example.com/*",
+    "submit": {
+      "selector": "button[type='submit']",
+      "xpath": "//*[@id='submit-btn']"
+    }
   },
   "runtime": {
     "auto_submit": false,
@@ -337,8 +353,8 @@ GUI MUST có các khu vực sau:
   "keys": [
     {
       "key": "ho_ten",
-      "label": "Họ và tên",
-      "image_label": "Họ và tên sinh viên",
+      "label": "Họ tên",
+      "image_label": "Họ và tên",
       "enabled": true,
       "required": true,
       "input": {
@@ -351,6 +367,23 @@ GUI MUST có các khu vực sau:
         "value_position": "right_or_below",
         "postprocess": ["trim", "normalize_spaces"]
       }
+    },
+    {
+      "key": "so_dien_thoai",
+      "label": "Số điện thoại",
+      "image_label": "Số điện thoại",
+      "enabled": true,
+      "required": true,
+      "input": {
+        "selector": "input[name='phone']",
+        "xpath": "//*[@id='phone']",
+        "url_pattern": "https://example.com/*"
+      },
+      "parse": {
+        "match_strategy": "contains",
+        "value_position": "right_or_below",
+        "postprocess": ["trim", "digits_only", "normalize_spaces"]
+      }
     }
   ]
 }
@@ -358,12 +391,20 @@ GUI MUST có các khu vực sau:
 
 #### Quy tắc validate config
 - `version` MUST tồn tại.
+- `profile_name` MUST tồn tại (MVP dùng `default`).
 - `keys[].key` MUST duy nhất, khuyến nghị `snake_case`.
 - `keys[].image_label` MUST không rỗng.
 - `keys[].input.selector` hoặc `xpath` MUST có ít nhất 1 giá trị trước khi autofill.
+- `target.submit.selector` hoặc `target.submit.xpath` MUST có ít nhất 1 giá trị trước khi submit/auto-submit.
 - `runtime.max_image_side_px` SHOULD nằm trong khoảng 1000–2000.
 
+#### Field MVP mặc định
+- `ho_ten` (Họ tên) — bắt buộc.
+- `so_dien_thoai` (Số điện thoại) — bắt buộc, hậu xử lý nên gồm `digits_only`.
+
 ### 7.2 Kết quả parse (`result.json`)
+
+MVP lưu **1 file tổng** cho toàn job (dễ triển khai/debug). Có thể mở rộng sang lưu từng ảnh sau.
 
 ```json
 {
@@ -385,13 +426,19 @@ GUI MUST có các khu vực sau:
       "confidence": 0.93,
       "fields": {
         "ho_ten": "Nguyen Van A",
-        "mssv": "12345678"
+        "so_dien_thoai": "0912345678"
       },
       "field_meta": {
         "ho_ten": {
           "confidence": 0.95,
-          "source_label": "Họ và tên sinh viên",
+          "source_label": "Họ và tên",
           "raw_text": "Nguyen Van A",
+          "needs_review": false
+        },
+        "so_dien_thoai": {
+          "confidence": 0.91,
+          "source_label": "Số điện thoại",
+          "raw_text": "0912 345 678",
           "needs_review": false
         }
       },
@@ -402,6 +449,8 @@ GUI MUST có các khu vực sau:
 ```
 
 ### 7.3 Trạng thái runtime (`status.json` hoặc in-memory state)
+
+MVP nên ghi `status.json` để GUI dễ poll/khôi phục trạng thái.
 
 ```json
 {
@@ -436,6 +485,11 @@ Nhánh khác: `skipped`, `error`.
 - Parser phải ưu tiên **độ chính xác** hơn tốc độ.
 - Parser free/local, mục tiêu RAM khi parse **<= 1.5GB**.
 - Ảnh đầu vào: ảnh chụp giấy tờ có chữ in và chữ viết tay.
+- MVP chỉ xử lý **1 form web đích** và dùng **1 profile mặc định** (`default`).
+- Submit button selector được cấu hình trên UI (không hardcode).
+- Field MVP: `ho_ten`, `so_dien_thoai`.
+- Ảnh mẫu thực tế cùng mẫu biểu mẫu.
+- Output MVP: `result.json` (tổng) + `status.json`.
 
 ### 8.2 Quyết định kỹ thuật liên quan
 - **Playwright cho autofill web**: thao tác DOM ổn định, chạy nền được, không chiếm chuột.
@@ -555,9 +609,22 @@ Nhánh khác: `skipped`, `error`.
 
 ---
 
-## 14. Câu hỏi còn mở (cần chốt khi bắt đầu code)
-1. Trang web đích là cố định 1 form hay nhiều form (cần nhiều profile)?
-2. Cách submit chuẩn là click nút nào (selector nút submit có cố định không)?
-3. Danh sách field MVP ban đầu gồm những key nào (ví dụ: họ tên, MSSV, ngày sinh...)?
-4. Ảnh mẫu thực tế có định dạng giống nhau (cùng mẫu biểu mẫu) hay nhiều mẫu khác nhau?
-5. Có cần lưu output JSON theo từng ảnh riêng biệt hay chỉ 1 file tổng?
+## 14. Quyết định đã chốt (Q&A)
+1. **Trang web đích là cố định 1 form hay nhiều form (cần nhiều profile)?**  
+   - Chốt: **1 form**.  
+   - Ghi chú: "profile" là một bộ cấu hình riêng cho từng form/ngữ cảnh (URL, keys, submit selector, rule parse). MVP chỉ cần **1 profile mặc định** (`default`), nhưng vẫn giữ field `profile_name` để mở rộng sau.
+
+2. **Cách submit chuẩn là click nút nào (selector nút submit có cố định không)?**  
+   - Chốt: **Cho cấu hình selector nút submit trên UI**.  
+   - Lưu `target.submit.selector` (ưu tiên) + `target.submit.xpath` (fallback).
+
+3. **Danh sách field MVP ban đầu gồm những key nào?**  
+   - Chốt: **Họ tên và Số điện thoại**.  
+   - Key đề xuất: `ho_ten`, `so_dien_thoai` (cả hai `required=true`).
+
+4. **Ảnh mẫu thực tế có định dạng giống nhau hay nhiều mẫu khác nhau?**  
+   - Chốt: **Cùng mẫu biểu mẫu**.
+
+5. **Có cần lưu output JSON theo từng ảnh riêng biệt hay chỉ 1 file tổng?**  
+   - Chốt: **Cái nào dễ thì làm**.  
+   - MVP chọn: **1 file tổng `result.json` + `status.json`** (dễ triển khai và debug).
