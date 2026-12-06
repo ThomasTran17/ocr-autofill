@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "profile_name": "default",
+  "source": {
+    "image_folder": "sandbox/resources",
+    "recursive": false
+  },
+  "target": {
+    "url": "sandbox/resources/phieu-khao-sat-tay-do.html",
+    "url_pattern": "",
+    "submit": {
+      "selector": "#surveyForm button[type='submit']",
+      "xpath": "//*[@id='surveyForm']/div[7]/div/button"
+    }
+  },
+  "runtime": {
+    "auto_submit": false,
+    "headless": true,
+    "ocr_engine": "rapidocr",
+    "language": [
+      "vi",
+      "en"
+    ],
+    "max_image_side_px": 1600,
+    "confidence_threshold": 0.75,
+    "browser_profile_dir": ".browser_profile",
+    "output_dir": "output",
+    "picker_timeout_seconds": 180
+  },
+  "handwriting": {
+    "provider_order": [
+      "gemini",
+      "ollama"
+    ],
+    "min_confidence": 0.85,
+    "min_similarity": 0.45,
+    "cache_enabled": true,
+    "ollama": {
+      "enabled": true,
+      "base_url": "http://127.0.0.1:11434",
+      "model": "glm-ocr:q8_0",
+      "image_scope": "name_crop",
+      "batch_size": 1,
+      "keep_alive": "5m",
+      "timeout_seconds": 120,
+      "num_ctx": 4096,
+      "manage_sidecar": true,
+      "startup_timeout_seconds": 60,
+      "prompt_file": ""
+    },
+    "gemini": {
+      "enabled": false,
+      "api_key": "",
+      "model": "gemini-3.5-flash-lite",
+      "fallback_model": "",
+      "image_scope": "name_crop",
+      "batch_size": 10,
+      "max_requests_per_day": 100,
+      "max_requests_per_minute": 10,
+      "timeout_seconds": 60,
+      "min_confidence": 0.85,
+      "prompt_file": ""
+    }
+  },
+  "keys": [
+    {
+      "key": "ho_ten",
+      "label": "Họ tên",
+      "image_label": "Họ và tên",
+      "enabled": true,
+      "required": true,
+      "input": {
+        "selector": "#fullNameInput",
+        "xpath": "//*[@id='fullNameInput']",
+        "url_pattern": ""
+      },
+      "parse": {
+        "match_strategy": "contains",
+        "value_position": "right",
+        "postprocess": [
+          "trim",
+          "normalize_spaces"
+        ],
+        "value_type": "name",
+        "roi": [
+          0.03,
+          0.2,
+          0.95,
+          0.33
+        ]
+      }
+    },
+    {
+      "key": "so_dien_thoai",
+      "label": "Số điện thoại",
+      "image_label": "SĐT HỌC SINH",
+      "enabled": true,
+      "required": true,
+      "input": {
+        "selector": "#phoneInput",
+        "xpath": "//*[@id='phoneInput']",
+        "url_pattern": ""
+      },
+      "parse": {
+        "match_strategy": "contains",
+        "value_position": "below",
+        "postprocess": [
+          "trim",
+          "normalize_phone"
+        ],
+        "value_type": "phone",
+        "roi": []
+      }
+    }
+  ]
+}

@@ -29,6 +29,18 @@ sandbox/
 output/
 logs/
 *.log
+configs/config.json
+.handwriting_cache.json
+.handwriting_quota.json
+.cloud_cache.json
+.cloud_quota.json
 
 # Playwright / OCR local artifacts
 .playwright/
+.browser_profile/
+.playwright-browsers/
+ip/
+
+# Offline bundle payloads (large binaries/models, assembled under dist/)
+/ollama/
+/playwright-browsers/

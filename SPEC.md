@@ -10,8 +10,8 @@
 | Trường | Giá trị |
 |---|---|
 | Tên dự án | OCR Autofill |
-| Phiên bản spec | 0.1.1 |
-| Trạng thái | Đã chốt quyết định MVP chính (sẵn sàng triển khai) |
+| Phiên bản spec | 0.1.3 |
+| Trạng thái | MVP đã triển khai (GUI, parser hybrid, autofill, test, build PyInstaller) |
 | Nền tảng đích | Linux, Windows |
 | Ngôn ngữ chính | Python |
 | Kiểu ứng dụng | Desktop app (đóng gói thành file chạy được) |
@@ -21,6 +21,8 @@
 |---|---|---|
 | 0.1.0 | 2026-12-05 | Khởi tạo spec MVP theo hướng desktop app (không extension) |
 | 0.1.1 | 2026-12-05 | Chốt quyết định MVP: 1 form/profile mặc định, submit selector cấu hình được, field `ho_ten`+`so_dien_thoai`, cùng mẫu biểu mẫu, output `result.json` + `status.json` |
+| 0.1.2 | 2026-12-05 | Triển khai MVP: PySide6 GUI, RapidOCR parser, Playwright autofill + picker + login profile, review Duyệt/Từ chối, environment check, test và build PyInstaller |
+| 0.1.4 | 2026-12-06 | Hybrid handwriting: Gemini crop-only cho họ tên (auto-submit khi confidence đạt), Ollama local offline fallback (luôn cần duyệt), prompt tách theo provider/scope, crop nhỏ được upscale, chặn model nhại prompt |
 
 ### 0.2 Quy ước đọc spec
 - **MUST**: bắt buộc trong MVP.
@@ -50,6 +52,8 @@ Xây dựng một ứng dụng desktop gồm 2 module chính:
 - Cấu hình nút Submit trên UI web (chọn selector/xpath, không hardcode).
 - MVP dùng **1 form web đích** và **1 profile mặc định** (`default`).
 - Field MVP bắt buộc: `ho_ten`, `so_dien_thoai`.
+- Họ tên viết tay dùng kiến trúc provider-agnostic: Gemini cloud (chỉ gửi crop họ tên) là nguồn chính để auto-submit; Ollama local là fallback offline và luôn cần duyệt tay.
+- Quản lý quota/cache/backoff cho provider cloud miễn phí.
 - Chạy được trên Linux và Windows (đóng gói dạng file/app chạy được).
 
 ### 1.3 Ngoài phạm vi MVP (Out-of-scope)
@@ -58,6 +62,7 @@ Xây dựng một ứng dụng desktop gồm 2 module chính:
 - Hỗ trợ CAPTCHA/anti-bot nâng cao.
 - Quản lý người dùng/phân quyền/cloud sync.
 - Xử lý song song nhiều ảnh (MVP ưu tiên tuần tự để dễ đối soát và tiết kiệm RAM).
+- Tự host VLM lớn; chỉ dùng model nhỏ chạy CPU qua Ollama hoặc cloud miễn phí.
 
 ### 1.4 Giả định
 - Ảnh đầu vào là ảnh chụp giấy tờ/biểu mẫu, có thể chứa **chữ in và chữ viết tay**.
@@ -88,15 +93,17 @@ Xây dựng một ứng dụng desktop gồm 2 module chính:
 ### 2.2 Nguyên tắc thiết kế
 - **Tách module rõ ràng**: `parser` không phụ thuộc GUI; `autofill` không phụ thuộc OCR.
 - **Contract bằng schema**: giao tiếp giữa module qua model/schema JSON thống nhất.
-- **Local-first**: dữ liệu xử lý local, không gửi ảnh ra dịch vụ ngoài.
-- **Fail-safe**: lỗi 1 ảnh không làm hỏng cả job.
+- **Cloud tối thiểu**: SĐT xử lý local; chỉ gửi **crop họ tên** lên cloud khi người dùng bật Gemini. Ollama local là fallback offline nhưng không auto-submit.
+- **Fail-safe**: lỗi 1 ảnh hoặc 1 provider không làm hỏng cả job.
 - **Dễ thay thế**: OCR engine và browser automation có interface để thay thế.
 
 ### 2.3 Quyết định kỹ thuật (MVP)
 | Hạng mục | Lựa chọn | Lý do |
 |---|---|---|
 | GUI | PySide6 (Qt) | Desktop native, dễ đóng gói Linux/Windows |
-| Parser OCR | RapidOCR (ONNXRuntime, CPU) + OpenCV | Free, nhẹ RAM, đủ tốt cho chữ in/biểu mẫu |
+| Parser OCR | RapidOCR (ONNXRuntime, CPU) + OpenCV | Free, nhẹ RAM, đủ tốt cho chữ in/biểu mẫu; SĐT local đạt 4/4 ảnh mẫu |
+| Handwriting local | Ollama + `glm-ocr:q8_0` (tùy chọn) | Free, offline, không quota; ~1.8GB model chạy CPU |
+| Handwriting cloud | Gemini free tier (tùy chọn) | Nguồn chính cho họ tên: chỉ gửi crop, confidence đạt thì auto-submit |
 | Autofill | Playwright (Python API) | Ổn định theo DOM, chạy nền, không chiếm chuột |
 | Dữ liệu trao đổi | JSON (`config/result/status`) | Dễ debug, dễ mở rộng |
 | Đóng gói | PyInstaller (MVP) | Đơn giản, phổ biến |
@@ -125,6 +132,12 @@ ocr-autofill/
     ocr_engine.py              # interface + RapidOCR impl
     extractor.py               # map OCR text -> fields theo key
     postprocess.py             # normalize theo kiểu field
+    handwriting/               # provider-agnostic handwriting OCR
+      base.py                  # protocol + FormExtraction
+      ollama.py                # Ollama provider (package + HTTP fallback)
+      gemini.py                # Gemini provider (name crop only)
+      service.py               # batch/cache/quota/fallback orchestrator
+      prompts/                 # full_form_vi.txt, name_crop_vi.txt (Ollama), name_crop_gemini_vi.txt
   autofill/                    # module autofill
     __init__.py
     service.py                 # fill/submit flow
@@ -185,16 +198,18 @@ ocr-autofill/
    - tìm `image_label` trong ảnh (OCR layout + fuzzy/contains match)
    - suy ra vùng giá trị (right/below/box gần nhãn) theo rule
    - fallback: OCR toàn ảnh và tìm theo anchor text
-5. **OCR field value**: chạy OCR trên crop vùng giá trị.
-6. **Postprocess**: chuẩn hóa theo kiểu field.
-7. **Emit result**: ghi JSON + cập nhật trạng thái.
+5. **OCR field value**: chạy OCR trên crop vùng giá trị (local).
+6. **Handwriting provider** (tùy chọn): gửi ảnh/crop cho provider theo `handwriting.provider_order`; Gemini đọc crop họ tên trước, Ollama local chỉ fallback khi Gemini không trả được tên. Chỉ kết quả Gemini đạt confidence mới auto-submit; Ollama/local luôn cần duyệt. Merge với kết quả local theo quy tắc confidence.
+7. **Postprocess**: chuẩn hóa theo kiểu field.
+8. **Emit result**: ghi JSON + cập nhật trạng thái.
 
 ### 4.5 Yêu cầu phi chức năng cho parser
-- **RAM mục tiêu**: 800MB–1.2GB/process, trần **<= 1.5GB** khi xử lý 1 ảnh.
+- **RAM mục tiêu**: giữ process **< ~2 GB** trên máy **3 GB**; đỉnh không vượt 2.4 GB khi dùng Ollama.
 - **Xử lý tuần tự**: 1 ảnh tại một thời điểm (`workers=1`).
-- **Không crash cả job** khi 1 ảnh lỗi.
+- **Giải phóng bộ nhớ**: `release()` OCR + unload Ollama (`keep_alive=0`) + `gc.collect()` trước khi mở Chromium; đóng browser giữa các batch.
+- **Không crash cả job** khi 1 ảnh lỗi hoặc 1 provider lỗi.
 - **Không cần nhanh**; ưu tiên độ chính xác và ổn định.
-- **Free/local**: không phụ thuộc API trả phí.
+- **Miễn phí**: local mặc định; cloud chỉ dùng free tier và có quota/cache.
 
 ### 4.6 Chiến lược độ chính xác (chữ in + chữ viết tay)
 - MUST ưu tiên **OCR theo vùng trường** thay vì OCR toàn trang một lần.
@@ -203,6 +218,13 @@ ocr-autofill/
 - SHOULD đánh dấu field cần review khi confidence thấp hoặc trống.
 - SHOULD cho phép cấu hình hậu xử lý theo key (digits-only, date format, uppercase...).
 - MAY hỗ trợ template vùng cố định (tọa độ crop theo mẫu biểu mẫu) cho độ chính xác cao hơn ở phiên bản sau.
+
+#### Quy tắc hybrid đã chốt
+- **SĐT**: RapidOCR local là nguồn chính. Local hợp lệ → giữ local kể cả khi provider khác (chỉ ghi audit). Local không hợp lệ/không đọc được → dùng SĐT provider nếu confidence đạt.
+- **Họ tên**: provider là nguồn chính. Auto-accept khi `confidence >= handwriting.min_confidence`.
+- Kết quả local không có provider → luôn `needs_review` cho họ tên.
+- Local/cloud similarity chỉ ghi chú, **không** chặn kết quả cloud có confidence cao (vì local handwriting thường rác).
+- Cache theo `hash ảnh + provider + model + scope + prompt version`; quota Gemini tính theo ngày Pacific; lỗi 429 có backoff và giảm batch.
 
 > Ghi chú: chữ in trên biểu mẫu có thể đạt độ chính xác tốt. Chữ viết tay tiếng Việt viết tự do có thể dao động; vì vậy hệ thống phải có bước đối soát/duyệt.
 
@@ -214,6 +236,21 @@ OCR engine MUST implement:
 - name() -> str
 ```
 Triển khai MVP: `RapidOcrEngine`. Có thể thêm `TesseractEngine` sau mà không đổi parser service.
+
+### 4.8 Interface handwriting provider (để dễ thay thế)
+```text
+HandwritingProvider MUST implement:
+- extract(images: list[bytes], prompt: str) -> list[FormExtraction]
+- test_connection() -> str
+- release() -> None
+- thuộc tính: name, model, image_scope (full_form | name_crop), batch_size
+```
+
+Triển khai MVP:
+- `OllamaProvider`: ưu tiên package `ollama`, fallback HTTP `/api/chat`; `release()` gọi `/api/generate` với `keep_alive=0`.
+- `GeminiProvider`: chỉ nhận `name_crop`; dùng `responseMimeType=application/json`.
+
+`HandwritingService` chịu trách nhiệm batch, cache, quota, rate limit, retry/backoff và fallback giữa provider; parser chỉ merge kết quả cuối.
 
 ---
 
@@ -350,6 +387,38 @@ GUI MUST có các khu vực sau:
     "max_image_side_px": 1600,
     "confidence_threshold": 0.75
   },
+  "handwriting": {
+    "provider_order": ["gemini", "ollama"],
+    "min_confidence": 0.85,
+    "min_similarity": 0.45,
+    "cache_enabled": true,
+    "ollama": {
+      "enabled": true,
+      "base_url": "http://127.0.0.1:11434",
+      "model": "glm-ocr:q8_0",
+      "image_scope": "name_crop",
+      "batch_size": 1,
+      "keep_alive": "5m",
+      "timeout_seconds": 120,
+      "num_ctx": 4096,
+      "manage_sidecar": true,
+      "startup_timeout_seconds": 60,
+      "prompt_file": ""
+    },
+    "gemini": {
+      "enabled": false,
+      "api_key": "",
+      "model": "gemini-3.5-flash-lite",
+      "fallback_model": "",
+      "image_scope": "name_crop",
+      "batch_size": 10,
+      "max_requests_per_day": 100,
+      "max_requests_per_minute": 10,
+      "timeout_seconds": 60,
+      "min_confidence": 0.85,
+      "prompt_file": ""
+    }
+  },
   "keys": [
     {
       "key": "ho_ten",
@@ -397,6 +466,10 @@ GUI MUST có các khu vực sau:
 - `keys[].input.selector` hoặc `xpath` MUST có ít nhất 1 giá trị trước khi autofill.
 - `target.submit.selector` hoặc `target.submit.xpath` MUST có ít nhất 1 giá trị trước khi submit/auto-submit.
 - `runtime.max_image_side_px` SHOULD nằm trong khoảng 1000–2000.
+- `handwriting.provider_order` MUST chỉ chứa `ollama`/`gemini` đã hỗ trợ.
+- `handwriting.gemini.image_scope` MUST là `name_crop` (không gửi full form lên cloud).
+- `handwriting.gemini.enabled=true` MUST có API key (UI hoặc `GEMINI_API_KEY`).
+- `handwriting.ollama` MUST có `base_url` và `model` khi bật.
 
 #### Field MVP mặc định
 - `ho_ten` (Họ tên) — bắt buộc.
@@ -483,7 +556,10 @@ Nhánh khác: `skipped`, `error`.
 - Không bắt buộc dùng JavaScript source trong dự án (ưu tiên Python).
 - Chạy được trên Linux và Windows.
 - Parser phải ưu tiên **độ chính xác** hơn tốc độ.
-- Parser free/local, mục tiêu RAM khi parse **<= 1.5GB**.
+- Parser mặc định local; mục tiêu RAM khi parse **< ~2 GB** trên máy 3 GB.
+- Họ tên: Gemini cloud đọc **crop họ tên** (chỉ dùng free tier) và là nguồn duy nhất được auto-submit khi confidence đạt; Ollama local là fallback offline luôn cần duyệt tay.
+- SĐT: RapidOCR local là nguồn chính; provider chỉ bổ sung khi local không hợp lệ.
+- Provider phải thay thế được qua config, không hard-code model/prompt.
 - Ảnh đầu vào: ảnh chụp giấy tờ có chữ in và chữ viết tay.
 - MVP chỉ xử lý **1 form web đích** và dùng **1 profile mặc định** (`default`).
 - Submit button selector được cấu hình trên UI (không hardcode).
@@ -495,7 +571,18 @@ Nhánh khác: `skipped`, `error`.
 - **Playwright cho autofill web**: thao tác DOM ổn định, chạy nền được, không chiếm chuột.
 - **OpenCV cho parser**: tiền xử lý ảnh (deskew/denoise/threshold/crop), không dùng để điều khiển web.
 - **RapidOCR cho OCR MVP**: nhẹ hơn stack nặng, phù hợp CPU-only và giới hạn RAM.
+- **Ollama + glm-ocr q8_0 cho handwriting local**: free/offline; phải unload trước Chromium.
+- **Gemini free tier cho họ tên**: chỉ crop tên, có quota/cache/backoff, là nguồn duy nhất được auto-submit.
+- **Ollama + glm-ocr là fallback offline**: không gửi dữ liệu ra ngoài nhưng tên luôn cần duyệt.
 - **Xử lý tuần tự**: giảm RAM và dễ đối soát.
+
+### 8.2.1 Chiến lược RAM 3GB
+1. RapidOCR đọc SĐT + tạo crop họ tên.
+2. `release()` OCR.
+3. Gọi Ollama full-form (hoặc Gemini crop nếu Ollama lỗi/không đạt).
+4. Unload Ollama (`keep_alive=0`) + `gc.collect()` (chỉ khi Ollama fallback được dùng).
+5. Mở Chromium để điền/submit.
+6. Đóng browser trước batch kế tiếp; OCR được nạp lại lazy.
 
 ### 8.3 Rủi ro & hướng giảm thiểu
 | Rủi ro | Ảnh hưởng | Giảm thiểu |
@@ -504,7 +591,9 @@ Nhánh khác: `skipped`, `error`.
 | Ảnh chụp mờ/nghiêng | OCR kém | Preprocess OpenCV, cảnh báo chất lượng ảnh |
 | Selector web thay đổi | Autofill fail | Lưu selector + xpath fallback + picker cấu hình lại |
 | Thiếu runtime (Tesseract/Playwright browser) khi đóng gói | App không chạy | Kiểm tra môi trường lúc khởi động, hướng dẫn cài đặt rõ |
-| Vượt RAM 1.5GB | Crash/treo | 1 ảnh/lần, resize ảnh, không song song, giải phóng buffer |
+| Vượt RAM 3GB | Crash/treo | 1 ảnh/lần, resize ảnh, release OCR + unload Ollama trước Chromium |
+| Ollama chưa cài/model thiếu | Không có tên | `test_connection()` báo lỗi rõ; fallback Gemini/review tay |
+| Free tier Gemini đổi quota | Hết request | Cache hash, giới hạn ngày, không tự trả phí |
 
 ---
 
@@ -522,6 +611,22 @@ Nhánh khác: `skipped`, `error`.
   - Windows: build trên Windows.
   - Linux: build trên Linux.
 - Khuyến nghị bản phân phối dạng **thư mục portable** (dễ kèm runtime/deps) trước, sau đó mới cân nhắc one-file.
+- Khi đóng gói kèm Ollama: dùng **onedir + installer**, kèm Ollama runtime CPU-only, model blobs `glm-ocr:q8_0`, prompt/config mặc định và LICENSE/NOTICE.
+- Không dùng one-file cho bản kèm model vì ~1.8GB sẽ giải nén vào temp mỗi lần chạy.
+- Bố cục bundle offline:
+  ```text
+  OCR-Autofill/
+    OCR-Autofill(.exe)
+    ollama/ollama(.exe)
+    ollama/models/              # blobs đã pull
+    playwright-browsers/        # Chromium offline
+    configs/, output/, .browser_profile/   # tạo khi chạy
+  run.sh | run.bat
+  install.sh                    # Linux; Windows dùng installer.iss
+  ```
+- Script đóng gói: `scripts/build_offline_bundle.py` (copy app/ollama/models/Chromium, tạo launcher + archive). Windows: `packaging/windows/installer.iss` với Inno Setup.
+- Set `OLLAMA_MODELS`, `OLLAMA_HOST` (cổng riêng), `OLLAMA_KEEP_ALIVE=0`, `OLLAMA_NUM_PARALLEL=1`, `OLLAMA_MAX_LOADED_MODELS=1`; app tự start/stop sidecar khi phát hiện binary bundled (`parser/handwriting/sidecar.py`).
+- Playwright được trỏ vào `playwright-browsers/` bundled qua `configure_bundled_playwright()`; biến môi trường `PLAYWRIGHT_BROWSERS_PATH` vẫn được ưu tiên.
 
 ### 9.3 Runtime dependencies cần kiểm tra khi khởi động
 - Python runtime (đã đóng gói).
@@ -531,9 +636,9 @@ Nhánh khác: `skipped`, `error`.
 
 ### 9.4 Cấu hình máy tối thiểu cho parser (khuyến nghị vận hành)
 - CPU: 2 cores (x64)
-- RAM hệ thống: 4GB (tối thiểu), 8GB khuyến nghị
-- RAM mục tiêu cho process parser: <= 1.5GB
-- Ổ cứng trống: >= 5GB
+- RAM hệ thống: 3GB (tối thiểu khi dùng Ollama q8 + Chromium lần lượt), 8GB khuyến nghị
+- RAM mục tiêu cho process: < ~2GB, đỉnh < 2.4GB
+- Ổ cứng trống: >= 5GB (thêm ~3GB nếu đóng gói Ollama + model offline)
 - GPU: không cần
 - OS: Linux/Windows
 
@@ -560,6 +665,10 @@ Nhánh khác: `skipped`, `error`.
 - Parser xuất JSON đúng schema với trường hợp thành công/thất bại.
 - OCR trên ảnh mẫu chữ in: trích xuất đúng các field cấu hình.
 - Ảnh có chữ viết tay: hệ thống vẫn trả kết quả/đánh dấu cần review, không crash.
+- SĐT local đúng 4/4 trên bộ ảnh `sandbox/batch4`.
+- Provider handwriting high-confidence auto-accept; confidence thấp → review.
+- Fallback Ollama lỗi/không trả tên → Gemini crop; Gemini confidence thấp → review, không auto-submit.
+- Cache/quota/JSON fence/backoff của handwriting service.
 - GUI chọn folder và hiển thị tiến trình `x/y`.
 - GUI hiển thị ảnh đang xử lý.
 - Lưu được key mapping (selector/xpath + image_label).
@@ -574,8 +683,9 @@ Nhánh khác: `skipped`, `error`.
 4. Tạo được key mapping và dùng lại được cho lần chạy sau.
 5. Autofill điền đúng form theo mapping.
 6. Auto Submit ON/OFF hoạt động đúng như mô tả.
-7. Parser xử lý 1 ảnh/lần và không vượt mục tiêu 1.5GB RAM trong bộ ảnh mẫu (cần xác nhận bằng đo thực tế).
-8. Lỗi một ảnh không làm dừng toàn bộ job.
+7. Parser xử lý 1 ảnh/lần và giữ process < ~2 GB trên máy 3 GB (cần xác nhận bằng đo thực tế với Ollama).
+8. Lỗi một ảnh hoặc một provider không làm dừng toàn bộ job.
+9. SĐT local đúng 4/4 ảnh mẫu; họ tên có provider đạt ngưỡng được auto-accept, không đạt thì review.
 
 ---
 
