@@ -11,33 +11,20 @@ from shared.paths import resolve_data_path
 
 
 def resolve_url(url: str) -> str:
-    """Convert a local path/relative path to a file:// URL; keep web URLs as-is."""
-
+    """Convert a local/relative path to a file:// URL; keep web URLs as-is."""
     value = (url or "").strip()
-    if not value:
-        return value
-    if value.startswith(("http://", "https://", "file://")):
+    if not value or value.startswith(("http://", "https://", "file://")):
         return value
     path = Path(value).expanduser()
     if not path.is_absolute() and not path.exists():
         path = resolve_data_path(value)
-    if path.exists():
-        return path.resolve().as_uri()
-    return value
+    return path.resolve().as_uri() if path.exists() else value
 
 
 class BrowserSession:
-    """A persistent Chromium context driven by Playwright.
+    """Persistent Chromium context driven by Playwright."""
 
-    Playwright's automation does not move the real OS mouse/keyboard, so it can
-    run in the background. ``headless=False`` is used for picking elements.
-    """
-
-    def __init__(
-        self,
-        headless: bool = True,
-        profile_dir: str = ".browser_profile",
-    ) -> None:
+    def __init__(self, headless: bool = True, profile_dir: str = ".browser_profile") -> None:
         self.headless = headless
         self.profile_dir = profile_dir
         self._playwright = None
@@ -57,25 +44,19 @@ class BrowserSession:
 
         profile = resolve_data_path(self.profile_dir)
         profile.mkdir(parents=True, exist_ok=True)
-
         args = ["--disable-dev-shm-usage"]
         if os.name != "nt":
-            # Required in many Linux containers; harmless on regular desktops.
             args.append("--no-sandbox")
 
         self._playwright = sync_playwright().start()
         last_error: Exception | None = None
-        # A browser profile briefly stays locked after the login window closes;
-        # a couple of retries make "login then start job" seamless.
         for attempt in range(3):
             try:
                 self._context = self._playwright.chromium.launch_persistent_context(
-                    user_data_dir=str(profile),
-                    headless=self.headless,
-                    args=args,
+                    user_data_dir=str(profile), headless=self.headless, args=args
                 )
                 break
-            except Exception as exc:  # noqa: BLE001 - retry profile lock
+            except Exception as exc:  # noqa: BLE001 - retry brief profile lock
                 last_error = exc
                 if attempt < 2:
                     time.sleep(1.0)
@@ -93,7 +74,7 @@ class BrowserSession:
     def _on_dialog(dialog: Any) -> None:
         try:
             dialog.accept()
-        except Exception:  # noqa: BLE001 - dialog may already be handled
+        except Exception:  # noqa: BLE001
             pass
 
     def goto(self, url: str) -> None:
@@ -107,7 +88,7 @@ class BrowserSession:
             if self._context is not None:
                 try:
                     self._context.close()
-                except Exception:  # noqa: BLE001 - user may have closed the window
+                except Exception:  # noqa: BLE001
                     pass
         finally:
             self._context = None
@@ -115,7 +96,7 @@ class BrowserSession:
             if self._playwright is not None:
                 try:
                     self._playwright.stop()
-                except Exception:  # noqa: BLE001 - driver may already be gone
+                except Exception:  # noqa: BLE001
                     pass
                 self._playwright = None
 

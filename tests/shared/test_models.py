@@ -149,3 +149,20 @@ def test_parse_rule_options_and_value_aliases():
         "Tiếng Anh",
         "Truyền Thông Đa Phương Tiện",
     ]
+
+
+def test_legacy_config_with_removed_fields_loads_cleanly():
+    raw = {
+        "version": 1,
+        "profile_name": "default",
+        "runtime": {"picker_timeout_seconds": 180},
+        "handwriting": {
+            "provider_order": ["gemini", "ollama"],
+            "ollama": {"enabled": True, "model": "glm-ocr:q8_0"},
+            "gemini": {"enabled": False, "fallback_model": "old"},
+        },
+        "keys": [_key().to_dict()],
+    }
+    config = AppConfig.from_dict(raw)
+    assert config.handwriting.provider_order == ["gemini"]
+    assert validate_config(config) == []

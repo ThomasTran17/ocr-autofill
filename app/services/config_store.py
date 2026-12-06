@@ -1,4 +1,4 @@
-"""Load/save the app configuration and provide sensible MVP defaults."""
+"""Load/save application configuration and provide MVP defaults."""
 
 from __future__ import annotations
 
@@ -7,11 +7,10 @@ from pathlib import Path
 
 from shared.models import (
     AppConfig,
+    GeminiConfig,
     HandwritingConfig,
     InputTarget,
     KeyConfig,
-    OllamaConfig,
-    GeminiConfig,
     ParseRule,
     RuntimeConfig,
     SourceConfig,
@@ -28,38 +27,14 @@ EXAMPLE_CONFIG_PATH = PROJECT_ROOT / "configs" / "config.example.json"
 
 
 def default_config() -> AppConfig:
-    """Default MVP config (2 fields from the spec)."""
-
+    """Default MVP config (ho_ten + so_dien_thoai)."""
     return AppConfig(
         version=1,
         profile_name="default",
-        source=SourceConfig(image_folder="", recursive=False),
-        target=TargetConfig(
-            url="",
-            url_pattern="",
-            # The submit button is always configured from the target UI (picker)
-            # instead of being hardcoded in the app.
-            submit=SubmitTarget(),
-        ),
-        runtime=RuntimeConfig(
-            auto_submit=False,
-            headless=False,
-            ocr_engine="rapidocr",
-            language=["vi", "en"],
-            max_image_side_px=1600,
-            confidence_threshold=0.75,
-            browser_profile_dir=".browser_profile",
-            output_dir="output",
-        ),
-        handwriting=HandwritingConfig(
-            # Gemini (cloud, name crop only) is the primary name reader and the
-            # only source allowed to auto-submit; it stays disabled until the
-            # user adds a key.
-            gemini=GeminiConfig(enabled=False),
-            # Local Ollama is an offline fallback for names; its results always
-            # require a human review.
-            ollama=OllamaConfig(enabled=True),
-        ),
+        source=SourceConfig(),
+        target=TargetConfig(submit=SubmitTarget()),
+        runtime=RuntimeConfig(),
+        handwriting=HandwritingConfig(gemini=GeminiConfig(enabled=False)),
         keys=[
             KeyConfig(
                 key="ho_ten",
@@ -100,7 +75,7 @@ class ConfigStore:
         if self.path.exists():
             try:
                 return AppConfig.load(self.path)
-            except Exception:  # noqa: BLE001 - fall back to defaults if corrupted
+            except Exception:  # noqa: BLE001
                 return default_config()
         return default_config()
 

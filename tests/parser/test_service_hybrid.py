@@ -20,7 +20,6 @@ class _DummyOcr:
 
 def _service() -> ParserService:
     config = default_config()
-    config.handwriting.ollama.enabled = False
     config.handwriting.gemini.enabled = False
     return ParserService(config, ocr=_DummyOcr())
 
@@ -158,7 +157,6 @@ def test_real_batch4_phone_accuracy(sandbox_dir: Path):
         "4.jpeg": "0799769482",
     }
     config = default_config()
-    config.handwriting.ollama.enabled = False
     config.handwriting.gemini.enabled = False
     service = ParserService(config)
 
@@ -184,7 +182,6 @@ def test_real_batch4_phone_accuracy_with_legacy_config(sandbox_dir: Path):
         "4.jpeg": "0799769482",
     }
     raw = default_config().to_dict()
-    raw["handwriting"]["ollama"]["enabled"] = False
     raw["handwriting"]["gemini"]["enabled"] = False
     for key_dict in raw["keys"]:
         key_dict["parse"]["value_type"] = ""

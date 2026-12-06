@@ -16,7 +16,6 @@ dependencies = [
   "numpy>=1.26",
   "rapidocr-onnxruntime>=1.2.3",
   "playwright>=1.48",
-  "ollama>=0.4",
 ]
 
 [project.optional-dependencies]

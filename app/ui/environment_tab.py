@@ -16,11 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.services.environment_check import (
-    CheckResult,
-    failed_checks,
-    run_environment_checks,
-)
+from app.services.environment_check import CheckResult, failed_checks, run_environment_checks
 from shared.models import AppConfig
 
 
@@ -28,12 +24,9 @@ class EnvironmentTab(QWidget):
     def __init__(self, config_provider, parent=None) -> None:
         super().__init__(parent)
         self._config_provider = config_provider
-
         layout = QVBoxLayout(self)
-        intro = QLabel(
-            "Kiểm tra nhanh các thành phần cần thiết trước khi chạy job. "
-            "Playwright Chromium là bắt buộc cho module autofill."
-        )
+
+        intro = QLabel("Kiểm tra nhanh các thành phần cần thiết trước khi chạy job (Playwright Chromium bắt buộc cho autofill).")
         intro.setWordWrap(True)
         layout.addWidget(intro)
 
@@ -46,8 +39,8 @@ class EnvironmentTab(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
-        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        for col in (2, 3):
+            self.table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeMode.Stretch)
         layout.addWidget(self.table, 1)
 
         buttons = QHBoxLayout()
@@ -58,29 +51,21 @@ class EnvironmentTab(QWidget):
         layout.addLayout(buttons)
 
     def refresh(self) -> list[CheckResult]:
-        config = self._config_provider()
-        if not isinstance(config, AppConfig):
-            config = None
-        results = run_environment_checks(config)
-        self._populate(results)
-        return results
-
-    def _populate(self, results: list[CheckResult]) -> None:
+        cfg = self._config_provider()
+        results = run_environment_checks(cfg if isinstance(cfg, AppConfig) else None)
         self.table.setRowCount(0)
-        for result in results:
+        for res in results:
             row = self.table.rowCount()
             self.table.insertRow(row)
-            status = "OK" if result.ok else "LỖI"
-            values = [status, result.name, result.detail, result.hint]
-            for column, value in enumerate(values):
-                item = QTableWidgetItem(value)
-                if column == 0:
+            for col, val in enumerate(("OK" if res.ok else "LỖI", res.name, res.detail, res.hint)):
+                item = QTableWidgetItem(val)
+                if col == 0:
                     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                    item.setForeground(QColor("#137333" if result.ok else "#c5221f"))
-                self.table.setItem(row, column, item)
+                    item.setForeground(QColor("#137333" if res.ok else "#c5221f"))
+                self.table.setItem(row, col, item)
         self.table.resizeColumnsToContents()
-        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        for col in (2, 3):
+            self.table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeMode.Stretch)
 
         failures = failed_checks(results)
         if failures:
@@ -90,3 +75,4 @@ class EnvironmentTab(QWidget):
         else:
             self.summary.setText("✓ Môi trường sẵn sàng.")
             self.summary.setStyleSheet("color: #137333; font-weight: 600;")
+        return results
